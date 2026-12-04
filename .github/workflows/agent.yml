@@ -1,11 +1,12 @@
 # Runs the rental agent twice a day (08:00 and 20:00 Israel time) and publishes the dashboard.
-# Design: Architecture.md §4.1. GitHub cron is UTC-only, so it fires at both possible UTC hours
-# and `rental_agent due` decides which trigger is the real Israel-time slot.
+# Design: Architecture.md §4.1. GitHub cron is UTC-only and unreliable: scheduled runs often start
+# hours late or are dropped. So the workflow wakes every hour (at :17, away from the busy top of
+# the hour) and `rental_agent due` runs the latest Israel-time slot once, as soon as a trigger arrives.
 name: rental-agent
 
 on:
   schedule:
-    - cron: "0 5,6,17,18 * * *"
+    - cron: "17 * * * *"
   workflow_dispatch: {}
 
 concurrency:

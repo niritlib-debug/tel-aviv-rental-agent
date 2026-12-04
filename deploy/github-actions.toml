@@ -13,7 +13,8 @@ details_delay_seconds = 1.5
 [schedule]
 timezone = "Asia/Jerusalem"
 times = ["08:00", "20:00"]
-window_hours = 2
+# No window_hours: GitHub often starts scheduled runs hours late, so a slot stays
+# due until the next one starts (Architecture.md §4.1).
 
 [memory]
 db_path = "data/rentals.db"

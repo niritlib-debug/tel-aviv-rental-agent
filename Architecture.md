@@ -185,18 +185,19 @@ sequenceDiagram
 
 ### 4.1 Trigger — GitHub Actions schedule ✅
 
-GitHub's `schedule` trigger only understands UTC and can start a few minutes late. Israel switches between UTC+3 (summer) and UTC+2 (winter), so one UTC time can't always mean 08:00 in Israel. The design fires four times a day and lets a guard decide:
+GitHub's `schedule` trigger only understands UTC, and it is unreliable. Israel switches between UTC+3 (summer) and UTC+2 (winter), so one UTC time can't always mean 08:00 in Israel. Worse, the first seven weeks of production showed that GitHub started scheduled runs a **median of 5.2 hours late** (up to 10.7 h) and dropped about half of them. So the workflow wakes **every hour** (at minute 17, away from the busy top of the hour) and a guard decides whether to search:
 
-| UTC trigger | Summer (IDT) | Winter (IST) | Result |
-|---|---|---|---|
-| 05:00 | 08:00 ✔ run | 07:00 | outside window → skip |
-| 06:00 | 09:00 | 08:00 ✔ run | summer: slot already done → skip |
-| 17:00 | 20:00 ✔ run | 19:00 | outside window → skip |
-| 18:00 | 21:00 | 20:00 ✔ run | summer: slot already done → skip |
+| Israel time of the trigger | Latest slot | Result |
+|---|---|---|
+| 08:17 | 08:00 today | not done yet → **run** |
+| 09:17 … 19:17 | 08:00 today | already done → skip |
+| 13:51 (a late trigger, and the 08:00 one never came) | 08:00 today | not done yet → **run late** |
+| 20:17 | 20:00 today | not done yet → **run** |
+| 02:24 (next night) | 20:00 yesterday | already done → skip |
 
-(Times checked with Python's `zoneinfo` for 15 July and 15 January 2026.)
+**Guard rule** (`python -m rental_agent due`, ✅): the due slot is the latest configured slot (08:00 or 20:00) that has started. It runs if the `runs` table has no successful run for it; otherwise the trigger is skipped. A slot stays due until the next slot starts, so a late trigger catches it up instead of throwing it away. A failed run doesn't count as done, so the next hourly trigger retries it. A manual run (`workflow_dispatch`) skips the guard. An optional `window_hours` setting caps how late a slot may start; the GitHub deploy doesn't set it.
 
-**Guard rule** (`python -m rental_agent due`, ✅): run only if the current Israel time is within 2 hours after a configured slot (08:00 or 20:00) **and** the `runs` table has no successful run for that slot today. The 2-hour window absorbs GitHub's start delays; the `runs` check stops the second trigger from running the same slot twice. A manual run (`workflow_dispatch`) skips the guard.
+> **Lesson learned (Dec 2026).** The first version fired 4 times a day and ran a slot only within 2 hours of its start. Every workflow run was green, but only 3 of about 98 scheduled searches actually ran between 16 Oct and 3 Dec, because GitHub's triggers arrived too late. The hourly wake-up plus catch-up guard fixed it.
 
 The workflow is [`.github/workflows/agent.yml`](.github/workflows/agent.yml). Its steps:
 
@@ -214,7 +215,7 @@ The agent already supports a long-running scheduler (`python -m rental_agent sch
 
 ### 4.2 Agent run ✅
 
-Built and tested (154 tests). One run does: plan with Claude → search Komo → read listing pages → optional web search → goal check in code → save to SQLite → report → notify. Details: SPEC.md §4–§5.
+Built and tested (161 tests). One run does: plan with Claude → search Komo → read listing pages → optional web search → goal check in code → save to SQLite → report → notify. Details: SPEC.md §4–§5.
 
 Claude is optional. Without `ANTHROPIC_API_KEY`, or if the API fails, the same run continues in deterministic mode, so a Claude outage never means a missed search.
 
@@ -293,7 +294,7 @@ The agent never contacts landlords and never fills in forms. A person makes ever
 
 | Concern | Design |
 |---|---|
-| **Missed runs** | 2-hour guard window; dashboard header turns red after 13 h; Telegram alert after two failed runs. |
+| **Missed runs** | hourly wake-up and a catch-up guard (a late trigger still runs the slot); dashboard header turns red after 13 h; Telegram alert after two failed runs. |
 | **Double runs** | `concurrency` group in the workflow plus a per-slot check in the `runs` table. |
 | **A source is down** | Run is marked `partial` and continues with the other sources (SPEC §8). |
 | **Claude down or refuses** | Automatic fallback to deterministic mode for that run. |
@@ -307,7 +308,7 @@ The agent never contacts landlords and never fills in forms. A person makes ever
 
 | Platform | Trigger | Where SQLite lives | Good for | Trade-off |
 |---|---|---|---|---|
-| **GitHub Actions** (chosen) | `schedule` cron + guard | `data` branch | free, nothing to maintain, code and runs in one place | UTC-only cron, start delays (handled by the guard) |
+| **GitHub Actions** (chosen) | `schedule` cron + guard | `data` branch | free, nothing to maintain, code and runs in one place | UTC-only cron, start delays and dropped triggers (handled by hourly wake-ups and the catch-up guard) |
 | Always-on machine (small cloud VM, Raspberry Pi, home server) | built-in `python -m rental_agent schedule` (✅ works today) under systemd | local disk | simplest code path, real Israel-time scheduling | someone keeps the machine running and updated |
 | Cloud cron service (e.g. Render or Railway cron jobs) | platform cron | attached volume | managed, logs included | usually paid; volume setup |
 | No-code automation (e.g. Make or n8n) | scenario schedule → calls the GitHub workflow (`workflow_dispatch`) | unchanged (`data` branch) | course-friendly visual trigger, easy extra outputs (email, Google Sheets) | another account and connection to maintain |
@@ -318,7 +319,7 @@ Moving between platforms changes only the trigger and where `rentals.db` is stor
 
 | Step | Status |
 |---|---|
-| `python -m rental_agent due` guard + `runs.slot` (schema v4), tested for summer, winter, late starts, retries after a failed slot and windows that cross midnight | ✅ |
+| `python -m rental_agent due` guard + `runs.slot` (schema v4), tested for summer, winter, late starts (replaying real GitHub delays), catch-up after a missed trigger, retries after a failed slot and slots that cross midnight | ✅ |
 | `.github/workflows/agent.yml` + orphan `data` branch | ✅ |
 | `python -m rental_agent export-dashboard` + GitHub Pages (source: GitHub Actions) | ✅ |
 | Failure alert (2nd failed run in a row → Telegram; recovery message) | ✅ |

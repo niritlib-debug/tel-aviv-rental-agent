@@ -23,26 +23,61 @@ NEVER_DONE = lambda slot: False  # noqa: E731
 # ---- guard -------------------------------------------------------------------
 
 @pytest.mark.parametrize("now,expected", [
-    # summer (IDT, UTC+3): 05 UTC = 08:00 runs; 06 UTC = 09:00 is inside the window
+    # summer (IDT, UTC+3): 05 UTC = 08:00 runs
     (utc(2026, 7, 15, 5), "2026-07-15T08:00"),
     (utc(2026, 7, 15, 17), "2026-07-15T20:00"),
-    # winter (IST, UTC+2): 05 UTC = 07:00 is too early; 06 UTC = 08:00 runs
-    (utc(2026, 1, 15, 5), None),
+    # winter (IST, UTC+2): 05 UTC = 07:00 is before today's first slot, so yesterday 20:00 is the latest
+    (utc(2026, 1, 15, 5), "2026-01-14T20:00"),
     (utc(2026, 1, 15, 6), "2026-01-15T08:00"),
-    (utc(2026, 1, 15, 17), None),
     (utc(2026, 1, 15, 18), "2026-01-15T20:00"),
-    # GitHub started 75 minutes late: still inside the 2 h window
+    # GitHub started 75 minutes late
     (utc(2026, 7, 15, 6, 15), "2026-07-15T08:00"),
-    # outside any window
-    (utc(2026, 7, 15, 12), None),
 ])
 def test_guard_picks_israel_slot(now, expected):
     assert due_slot(Settings(), now, NEVER_DONE) == expected
 
 
+@pytest.mark.parametrize("now,expected", [
+    # real delays seen on GitHub (Nov 2026, IST): triggers meant for 08:00 / 20:00 arrived 5-10 h late
+    (utc(2026, 11, 27, 14, 51), "2026-11-27T08:00"),   # 16:51 Israel
+    (utc(2026, 11, 28, 0, 24), "2026-11-27T20:00"),    # 02:24 Israel, after midnight
+    (utc(2026, 11, 29, 23, 1), "2026-11-29T20:00"),    # 01:01 Israel
+    # 19:59 is still the 08:00 slot; at 20:00 the 20:00 slot takes over
+    (utc(2026, 11, 27, 17, 59), "2026-11-27T08:00"),
+    (utc(2026, 11, 27, 18, 0), "2026-11-27T20:00"),
+])
+def test_late_trigger_catches_up_instead_of_skipping(now, expected):
+    assert due_slot(Settings(), now, NEVER_DONE) == expected
+
+
+def test_missed_slot_is_superseded_by_the_next():
+    # 08:00 never ran; at 20:30 only the 20:00 slot runs (one search covers both)
+    assert due_slot(Settings(), utc(2026, 11, 27, 18, 30), NEVER_DONE) == "2026-11-27T20:00"
+
+
+def test_optional_window_cap():
+    capped = Settings(window_hours=2)
+    assert due_slot(capped, utc(2026, 7, 15, 6, 15), NEVER_DONE) == "2026-07-15T08:00"
+    assert due_slot(capped, utc(2026, 7, 15, 12), NEVER_DONE) is None
+
+
 def test_guard_skips_slot_already_done():
     done = {"2026-07-15T08:00"}
     assert due_slot(Settings(), utc(2026, 7, 15, 6), done.__contains__) is None  # second summer trigger
+    assert due_slot(Settings(), utc(2026, 7, 15, 13), done.__contains__) is None  # hourly triggers later on
+
+
+def test_hourly_triggers_run_each_slot_once():
+    done = set()
+    ran = []
+    for day in (14, 15):
+        for hour in range(24):
+            sid = due_slot(Settings(), utc(2026, 11, day, hour, 17), done.__contains__)
+            if sid:
+                ran.append(sid)
+                done.add(sid)
+    assert ran == ["2026-11-13T20:00", "2026-11-14T08:00", "2026-11-14T20:00", "2026-11-15T08:00",
+                   "2026-11-15T20:00"]
 
 
 def test_failed_slot_is_retried(memory):

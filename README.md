@@ -99,7 +99,7 @@ Each run prints a report and saves it to `reports/YYYY-MM-DD_HHMM_runN.md`, with
 
 ### Running it 24/7
 
-**It already runs on GitHub Actions.** The [`rental-agent` workflow](.github/workflows/agent.yml) searches at 08:00 and 20:00 Israel time, saves its memory to the [`data` branch](https://github.com/niritlib-debug/tel-aviv-rental-agent/tree/data), and publishes the dashboard at **https://niritlib-debug.github.io/tel-aviv-rental-agent/**. To start a run now, open **Actions → rental-agent → Run workflow**. To switch on Claude, web search and Telegram messages, add the matching secrets under **Settings → Secrets and variables → Actions** (names in the table above). The full design is in [Architecture.md](Architecture.md).
+**It already runs on GitHub Actions.** The [`rental-agent` workflow](.github/workflows/agent.yml) searches at 08:00 and 20:00 Israel time (it wakes every hour and runs each slot once, as soon as GitHub starts it, because GitHub often starts scheduled runs hours late), saves its memory to the [`data` branch](https://github.com/niritlib-debug/tel-aviv-rental-agent/tree/data), and publishes the dashboard at **https://niritlib-debug.github.io/tel-aviv-rental-agent/**. To start a run now, open **Actions → rental-agent → Run workflow**. To switch on Claude, web search and Telegram messages, add the matching secrets under **Settings → Secrets and variables → Actions** (names in the table above). The full design is in [Architecture.md](Architecture.md).
 
 To run it on your own machine instead:
 
@@ -120,7 +120,7 @@ To run it on your own machine instead:
 pytest -q
 ```
 
-The 154 tests run offline (no network, no API keys). They cover goal edge cases, the Komo parser (against a fixture that mirrors the real markup), robots.txt handling, bot-wall and login-redirect detection, retries, Tavily snippet extraction, parking detection, single-tenant classification (including real ad wording from Komo), SQLite deduplication, change and stale tracking, the LLM loop with a fake client (including rejecting made-up IDs and falling back after an error), scheduling around Israel's daylight saving change, the GitHub Actions slot guard, failure alerts and the dashboard export. GitHub Actions runs them on Python 3.11 to 3.13.
+The 161 tests run offline (no network, no API keys). They cover goal edge cases, the Komo parser (against a fixture that mirrors the real markup), robots.txt handling, bot-wall and login-redirect detection, retries, Tavily snippet extraction, parking detection, single-tenant classification (including real ad wording from Komo), SQLite deduplication, change and stale tracking, the LLM loop with a fake client (including rejecting made-up IDs and falling back after an error), scheduling around Israel's daylight saving change, the GitHub Actions slot guard (including real GitHub start delays), failure alerts and the dashboard export. GitHub Actions runs them on Python 3.11 to 3.13.
 
 ## Project layout
 

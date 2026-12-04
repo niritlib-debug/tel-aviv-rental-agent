@@ -45,7 +45,7 @@ def test_defaults_without_file(tmp_path):
     assert s.goal.max_price == 5200 and s.timezone == "Asia/Jerusalem" and not s.use_llm
 
 
-@pytest.mark.parametrize("body", ['[schedule]\ntimes = ["25:00"]\n', '[goal]\nmax_price = -1\n', "not toml ["])
+@pytest.mark.parametrize("body", ['[schedule]\ntimes = ["25:00"]\n', '[schedule]\nwindow_hours = 30\n', '[goal]\nmax_price = -1\n', "not toml ["])
 def test_invalid_config(tmp_path, body):
     cfg = tmp_path / "c.toml"
     cfg.write_text(body, encoding="utf-8")

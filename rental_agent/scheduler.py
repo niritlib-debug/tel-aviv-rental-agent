@@ -44,23 +44,26 @@ def due_slot(settings: Settings, now: datetime, slot_done: Callable[[str], bool]
     """Guard for UTC-only cron platforms (Architecture.md §4.1).
 
     Returns the id of the scheduled Israel-time slot that should run now, or None.
-    A slot is due from its start time until ``window_hours`` later, unless it already
-    has a successful run. A failed run does not count, so a later trigger retries it.
+    The due slot is the latest one that has started. It stays due until the next slot
+    starts (or until ``window_hours`` after its start, if set), unless it already has a
+    successful run. GitHub often starts scheduled workflows hours late or drops them,
+    so a late trigger catches the slot up instead of skipping it. A failed run does not
+    count, so a later trigger retries it. Older missed slots are superseded: one search
+    finds the same current listings.
     """
     tz = ZoneInfo(settings.timezone)
     local = now.astimezone(tz)
-    window = timedelta(hours=settings.window_hours)
-    candidates = []
-    for day in (local.date() - timedelta(days=1), local.date()):  # yesterday too: windows may cross midnight
-        for h, m in settings.schedule_hours_minutes:
-            start = datetime(day.year, day.month, day.day, h, m, tzinfo=tz)
-            if start <= local < start + window:
-                candidates.append(start)
-    for start in sorted(candidates):
-        sid = slot_id(start)
-        if not slot_done(sid):
-            return sid
-    return None
+    started = [datetime(day.year, day.month, day.day, h, m, tzinfo=tz)
+               for day in (local.date() - timedelta(days=1), local.date())  # yesterday: slots before midnight
+               for h, m in settings.schedule_hours_minutes]
+    started = [s for s in started if s <= local]
+    if not started:
+        return None
+    latest = max(started)
+    if settings.window_hours is not None and local >= latest + timedelta(hours=settings.window_hours):
+        return None
+    sid = slot_id(latest)
+    return None if slot_done(sid) else sid
 
 
 def safe_job(job: Callable[[], object]) -> Callable[[], None]:
